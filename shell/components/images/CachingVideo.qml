@@ -107,7 +107,10 @@ Item {
 
             try {
                 const wins = DesktopPort.windows.windowList || [];
+                const fullscreenOuts = DesktopPort.monitors.fullscreenOutputs || [];
                 if (pauseOnAllDisplays) {
+                    if (pauseOnFullscreen && fullscreenOuts.length > 0)
+                        shouldPause = true;
                     for (let i = 0; i < wins.length; i++) {
                         if (pauseOnFullscreen && wins[i].fullscreen === true)
                             shouldPause = true;
@@ -118,6 +121,8 @@ Item {
                     const screenName = root.screen ? root.screen.name : "";
                     const activeOut = DesktopPort.monitors.activeOutputName || "";
                     if (activeOut === screenName || screenName === "") {
+                        if (pauseOnFullscreen && fullscreenOuts.length > 0)
+                            shouldPause = true;
                         for (let i = 0; i < wins.length; i++) {
                             if (pauseOnFullscreen && wins[i].fullscreen === true)
                                 shouldPause = true;
