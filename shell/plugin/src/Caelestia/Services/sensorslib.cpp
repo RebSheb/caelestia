@@ -102,7 +102,9 @@ void cacheCpuSensors() {
         }
     }
 
-    g_cpuCached = true;
+    // Keep scanning until a matching chip appears. The first tick can
+    // run before hwmon labels are ready, and the old code retried.
+    g_cpuCached = !g_cpuPrimary.empty() || !g_cpuFallback.empty();
 }
 
 void cacheGpuSensors() {
@@ -138,7 +140,7 @@ void cacheGpuSensors() {
         }
     }
 
-    g_gpuCached = true;
+    g_gpuCached = !g_gpuPrimary.empty() || !g_gpuFallback.empty();
 }
 
 [[nodiscard]] std::optional<double> lastTemp(const std::vector<TempSensor>& sensors) {
