@@ -237,7 +237,9 @@ Item {
             Component {
                 id: notesComponent
 
-                NotesTab {}
+                NotesTab {
+                    live: root.visibilities.dashboard
+                }
             }
 
             Component {
