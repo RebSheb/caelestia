@@ -283,10 +283,13 @@ Item {
         onTriggered: checkMuteState()
     }
 
+    // Window state, fullscreen and the active output already notify. A slow
+    // fallback covers anything those signals miss, instead of walking the
+    // window list ten times a second on every monitor.
     Timer {
         id: checkTimer
 
-        interval: 100
+        interval: 1000
         running: true
         repeat: true
 
@@ -294,6 +297,50 @@ Item {
             checkPauseState();
             checkMuteState();
         }
+    }
+
+    Connections {
+        function onWindowListChanged() {
+            checkPauseState();
+        }
+
+        target: DesktopPort.windows
+    }
+
+    Connections {
+        function onActiveOutputNameChanged() {
+            checkPauseState();
+        }
+
+        function onFullscreenOutputsChanged() {
+            checkPauseState();
+        }
+
+        target: DesktopPort.monitors
+    }
+
+    Connections {
+        function onEnabledChanged() {
+            checkPauseState();
+        }
+
+        target: GameMode
+    }
+
+    Connections {
+        function onActiveChanged() {
+            checkMuteState();
+        }
+
+        target: Players
+    }
+
+    Connections {
+        function onIsPlayingChanged() {
+            checkMuteState();
+        }
+
+        target: Players.active
     }
 
     Connections {
