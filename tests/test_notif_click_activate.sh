@@ -133,6 +133,7 @@ const matches = NotifApp.matchingWindows(windows, ["org.telegram.desktop"], null
 assert.deepStrictEqual(matches.map(w => w.address), ["min", "plain", "focused"]);
 const entry = { id: "org.telegram.desktop", startupClass: "org.telegram", name: "Telegram" };
 assert.strictEqual(NotifApp.matchingWindows([{ class: "org.telegram.desktop" }], ["other"], entry, match).length, 1, "entry identities join window matching");
+assert.deepStrictEqual(NotifApp.matchingWindows([{ address: "pid", class: "unrelated", pid: 4242 }], [], null, match, 4242).map(w => w.address), ["pid"], "sender PID matches even without a class name");
 assert.strictEqual(NotifApp.chooseWindow(windows, "").address, "focused");
 assert.strictEqual(NotifApp.chooseWindow(windows, "plain").address, "plain");
 assert.strictEqual(NotifApp.chooseWindow([windows[0], windows[1]], "").address, "plain");
@@ -171,6 +172,9 @@ assert.strictEqual(NotifApp.opensApp(open), true);
 assert.strictEqual(NotifApp.opensApp(runThis), true);
 assert.strictEqual(NotifApp.opensApp(reply), false, "a sole non-opening action must not activate the app");
 assert.strictEqual(NotifApp.opensApp(null), false);
+assert.deepStrictEqual(NotifApp.visibleActions([{ identifier: "default", text: "Activate" }, { identifier: "settings", text: "Settings" }]).map(a => a.identifier), ["settings"]);
+assert.strictEqual(NotifApp.senderPid({ "sender-pid": 99 }), 99);
+assert.strictEqual(NotifApp.senderPid({}), 0);
 '
 }
 
@@ -209,11 +213,26 @@ globalThis.notif = { activateApp: () => { appCalls++; return true; } };
 invokeAction({ identifier: 'reply', invoke: () => { invoked++; } });
 assert.strictEqual(invoked, 1);
 assert.strictEqual(appCalls, 0, 'a non-opening action must not activate the app');
-for (const identifier of ['default', 'open', 'run'])
+invokeAction({ identifier: 'default', invoke: () => {} });
+assert.strictEqual(appCalls, 1, 'the default action raises the app');
+for (const identifier of ['open', 'run'])
     invokeAction({ identifier, invoke: () => {} });
 assert.strictEqual(appCalls, 3, 'default, open and run activate the app');
+invokeAction({ identifier: 'default' });
+assert.strictEqual(appCalls, 4, 'history items without a live invoke still raise the app');
 invokeAction(null);
-assert.strictEqual(appCalls, 3, 'a missing action is ignored');
+assert.strictEqual(appCalls, 4, 'a missing action is ignored');
+"
+}
+
+test_invoke_action_raises_before_invoking() {
+    local loader
+    loader="$(notif_app_loader)"
+    check_qml_function "opening actions raise the app before ActionInvoked" "$NOTIF_DATA" invokeAction "$loader
+const order = [];
+globalThis.notif = { activateApp: () => { order.push('focus'); return true; } };
+invokeAction({ identifier: 'default', invoke: () => { order.push('invoke'); } });
+assert.deepStrictEqual(order, ['focus', 'invoke']);
 "
 }
 
@@ -279,6 +298,28 @@ globalThis.desktopEntry = 'org.telegram.desktop';
 globalThis.appName = 'Telegram Desktop';
 globalThis.shellRaised = true;
 assert.strictEqual(activateApp(), false);
+globalThis.shellRaised = false;
+globalThis.DesktopEntries.heuristicLookup = () => null;
+globalThis.DesktopEntries.applications.values = [];
+globalThis.desktopEntry = '';
+globalThis.appIcon = '';
+globalThis.appName = 'Grok';
+globalThis.hints = { 'sender-pid': 77 };
+globalThis.DesktopPort.windows.windowList = [{ address: '0xgrok', class: 'Grok', pid: 77, minimized: false, focused: false }];
+focused.length = 0;
+launched.length = 0;
+assert.strictEqual(activateApp(), true, 'an AppImage window is focused even without a desktop entry');
+assert.deepStrictEqual(focused, ['0xgrok']);
+assert.deepStrictEqual(launched, []);
+globalThis.hints = {};
+globalThis.appName = 'Grok';
+globalThis.DesktopPort.windows.windowList = [{ address: '0xclass', class: 'grok', pid: 1, minimized: false, focused: false }];
+focused.length = 0;
+assert.strictEqual(activateApp(), true, 'app name still matches a window when no desktop file is installed');
+assert.deepStrictEqual(focused, ['0xclass']);
+globalThis.appName = 'UnknownApp';
+globalThis.DesktopPort.windows.windowList = [];
+assert.strictEqual(activateApp(), false, 'nothing is launched without a desktop entry');
 "
 }
 
