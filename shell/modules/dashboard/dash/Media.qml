@@ -251,6 +251,7 @@ Item {
             active: root.showVisual && root.mediaVisual === DashboardMediaVisual.Shapes
             sourceComponent: MediaShapes {
                 active: root.shown && visible
+                live: root.shown
             }
         }
 
