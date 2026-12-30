@@ -35,6 +35,10 @@ KWinActiveWindowBridge::KWinActiveWindowBridge(QObject* parent)
     m_fullscreenTimer.setInterval(0);
     connect(&m_fullscreenTimer, &QTimer::timeout, this, &KWinActiveWindowBridge::updateFullscreenOutputs);
 
+    m_outputMoveTimer.setSingleShot(true);
+    m_outputMoveTimer.setInterval(220);
+    connect(&m_outputMoveTimer, &QTimer::timeout, this, &KWinActiveWindowBridge::hopWindowTowardOutput);
+
     auto* plasmaWindows = PlasmaWindows::instance();
     connect(plasmaWindows, &PlasmaWindows::windowAdded, this, &KWinActiveWindowBridge::onWindowAdded);
     connect(plasmaWindows, &PlasmaWindows::handleLost, this, &KWinActiveWindowBridge::onWindowLost);
@@ -353,39 +357,62 @@ void KWinActiveWindowBridge::rebuildIndex() {
     }
 }
 
-void KWinActiveWindowBridge::sendToOutput(const QString& address, const QString& outputName) {
-    if (address.isEmpty() || outputName.isEmpty()) {
-        return;
-    }
-
-    QScreen* target = nullptr;
+QScreen* KWinActiveWindowBridge::screenNamed(const QString& name) const {
+    if (name.isEmpty())
+        return nullptr;
     for (QScreen* screen : QGuiApplication::screens()) {
-        if (screen->name() == outputName) {
-            target = screen;
-            break;
-        }
+        if (screen->name() == name)
+            return screen;
     }
+    return nullptr;
+}
+
+void KWinActiveWindowBridge::invokeKwinShortcut(const QString& action) {
+    QDBusMessage msg =
+        QDBusMessage::createMethodCall(QStringLiteral("org.kde.kglobalaccel"), QStringLiteral("/component/kwin"),
+            QStringLiteral("org.kde.kglobalaccel.Component"), QStringLiteral("invokeShortcut"));
+    msg << action;
+    QDBusConnection::sessionBus().call(msg, QDBus::NoBlock);
+}
+
+void KWinActiveWindowBridge::sendToOutput(const QString& address, const QString& outputName) {
+    if (address.isEmpty() || outputName.isEmpty() || !screenNamed(outputName))
+        return;
+
+    m_outputMoveTimer.stop();
+    m_pendingOutputAddress = address;
+    m_pendingOutputName = outputName;
+    m_pendingOutputHops = 0;
+    ++m_pendingOutputGeneration;
+    hopWindowTowardOutput();
+}
+
+void KWinActiveWindowBridge::hopWindowTowardOutput() {
+    if (m_pendingOutputAddress.isEmpty() || m_pendingOutputName.isEmpty())
+        return;
+
+    QScreen* target = screenNamed(m_pendingOutputName);
     if (!target) {
+        m_pendingOutputAddress.clear();
+        m_pendingOutputName.clear();
         return;
     }
 
     QVariantMap window;
-    const int idx = m_windowIndex.value(address, -1);
+    const int idx = m_windowIndex.value(m_pendingOutputAddress, -1);
     if (idx >= 0 && idx < m_windowList.size())
         window = m_windowList[idx].toMap();
     if (window.isEmpty()) {
+        m_pendingOutputAddress.clear();
+        m_pendingOutputName.clear();
         return;
     }
 
-    const QString currentName = window.value(QStringLiteral("output")).toString();
-    QScreen* current = nullptr;
-    for (QScreen* screen : QGuiApplication::screens()) {
-        if (screen->name() == currentName) {
-            current = screen;
-            break;
-        }
-    }
-    if (!current || current == target) {
+    QScreen* current = screenNamed(window.value(QStringLiteral("output")).toString());
+    const int maxHops = qMax(2, QGuiApplication::screens().size() + 1);
+    if (!current || current == target || m_pendingOutputHops >= maxHops) {
+        m_pendingOutputAddress.clear();
+        m_pendingOutputName.clear();
         return;
     }
 
@@ -399,14 +426,15 @@ void KWinActiveWindowBridge::sendToOutput(const QString& address, const QString&
         action = to.y() > from.y() ? QStringLiteral("Window One Screen Down") : QStringLiteral("Window One Screen Up");
     }
 
+    const QString address = m_pendingOutputAddress;
+    const int generation = m_pendingOutputGeneration;
+    ++m_pendingOutputHops;
     focusWindow(address);
-
-    QTimer::singleShot(120, this, [action]() {
-        QDBusMessage msg =
-            QDBusMessage::createMethodCall(QStringLiteral("org.kde.kglobalaccel"), QStringLiteral("/component/kwin"),
-                QStringLiteral("org.kde.kglobalaccel.Component"), QStringLiteral("invokeShortcut"));
-        msg << action;
-        QDBusConnection::sessionBus().call(msg, QDBus::NoBlock);
+    QTimer::singleShot(120, this, [this, action, generation]() {
+        if (generation != m_pendingOutputGeneration || m_pendingOutputAddress.isEmpty())
+            return;
+        invokeKwinShortcut(action);
+        m_outputMoveTimer.start();
     });
 }
 
@@ -472,6 +500,7 @@ QVariantMap KWinActiveWindowBridge::windowToVariant(PlasmaWindowHandle* w) const
         { QStringLiteral("x"), w->x() }, { QStringLiteral("y"), w->y() }, { QStringLiteral("width"), w->width() },
         { QStringLiteral("height"), w->height() }, { QStringLiteral("fullscreen"), w->isFullscreen() },
         { QStringLiteral("maximized"), w->isMaximized() }, { QStringLiteral("minimized"), w->isMinimized() },
+        { QStringLiteral("keepAbove"), w->isKeepAbove() }, { QStringLiteral("onAllDesktops"), w->desktops().isEmpty() },
         { QStringLiteral("focused"), w->isActive() },
         { QStringLiteral("floating"), !w->isFullscreen() && !w->isMaximized() },
         { QStringLiteral("output"), getOutputNameForGeometry(w->x(), w->y(), w->width(), w->height()) },
@@ -604,20 +633,37 @@ void KWinActiveWindowBridge::setWindowProperty(const QString& address, const QSt
 }
 
 void KWinActiveWindowBridge::setWindowDesktop(const QString& address, int desktopId) {
-    if (auto* handle = PlasmaWindows::instance()->handleFor(address)) {
-        if (auto wsState = KWinWorkspaceState::instance()) {
-            QString uuid = wsState->uuidForIndex(desktopId);
-            if (!uuid.isEmpty()) {
-                QStringList currentDesktops = handle->desktops();
-                for (const QString& oldUuid : currentDesktops) {
-                    if (oldUuid != uuid) {
-                        handle->request_leave_virtual_desktop(oldUuid);
-                    }
-                }
-                handle->request_enter_virtual_desktop(uuid);
-            }
-        }
+    auto* handle = PlasmaWindows::instance()->handleFor(address);
+    if (!handle)
+        return;
+
+    auto* wsState = KWinWorkspaceState::instance();
+    if (!wsState)
+        return;
+
+    // Plasma treats a window with no virtual desktop as present on every
+    // desktop. Leaving each current desktop is the protocol way to ask for
+    // that, and -2 is the id the architecture notes already document.
+    if (desktopId == -2) {
+        const QStringList currentDesktops = handle->desktops();
+        for (const QString& oldUuid : currentDesktops)
+            handle->request_leave_virtual_desktop(oldUuid);
+        return;
     }
+
+    if (desktopId == -1)
+        desktopId = wsState->activeId();
+
+    const QString uuid = wsState->uuidForIndex(desktopId);
+    if (uuid.isEmpty())
+        return;
+
+    const QStringList currentDesktops = handle->desktops();
+    for (const QString& oldUuid : currentDesktops) {
+        if (oldUuid != uuid)
+            handle->request_leave_virtual_desktop(oldUuid);
+    }
+    handle->request_enter_virtual_desktop(uuid);
 }
 
 void KWinActiveWindowBridge::setFullscreen(const QString& address, bool fullscreen) {

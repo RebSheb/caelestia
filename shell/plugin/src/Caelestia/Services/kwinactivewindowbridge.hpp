@@ -8,6 +8,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+class QScreen;
+
 namespace caelestia::services {
 
 class KWinWorkspaceState;
@@ -86,6 +88,9 @@ private:
     QString getOutputNameForGeometry(int x, int y, int w, int h) const;
     void onStateChanged(PlasmaWindowHandle* handle);
     void rebuildIndex();
+    QScreen* screenNamed(const QString& name) const;
+    void hopWindowTowardOutput();
+    void invokeKwinShortcut(const QString& action);
 
     QVariantMap m_activeWindow;
     QVariantMap m_lastActiveWindow;
@@ -100,6 +105,11 @@ private:
 
     QTimer m_updateTimer;
     QTimer m_fullscreenTimer;
+    QTimer m_outputMoveTimer;
+    QString m_pendingOutputAddress;
+    QString m_pendingOutputName;
+    int m_pendingOutputHops = 0;
+    int m_pendingOutputGeneration = 0;
 };
 
 } // namespace caelestia::services
