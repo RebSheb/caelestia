@@ -53,14 +53,43 @@ function findEntry(names, heuristicLookup, applications, classNamesApp) {
     return null;
 }
 
-function matchingWindows(windows, names, entry, classNamesApp) {
+function matchingWindows(windows, names, entry, classNamesApp, pid) {
     var all = names.slice();
     if (entry)
         all.push(entry.id ?? "", entry.startupClass ?? "", entry.name ?? "");
-    if (!windows || all.length === 0)
+    var senderPid = Number(pid) || 0;
+    if (!windows || (all.length === 0 && senderPid <= 0))
         return [];
     return windows.filter(function (w) {
-        return w && classNamesApp(w.class ?? "", all);
+        if (!w)
+            return false;
+        if (senderPid > 0 && Number(w.pid) === senderPid)
+            return true;
+        return all.length > 0 && classNamesApp(w.class ?? "", all);
+    });
+}
+
+// Electron's libnotify backend tags notifications with the sender PID.
+// Chromium usually omits it, so a missing hint is normal.
+function senderPid(hints) {
+    if (!hints)
+        return 0;
+    var raw = hints["sender-pid"] ?? hints.sender_pid;
+    var pid = Number(raw);
+    return pid > 0 ? pid : 0;
+}
+
+function actionList(actions) {
+    if (!actions)
+        return [];
+    return Array.from(actions);
+}
+
+// The default action is the body click, not a button. Chromium labels it
+// "Activate", which would otherwise show up as a duplicate control.
+function visibleActions(actions) {
+    return actionList(actions).filter(function (a) {
+        return a && a.identifier !== "default";
     });
 }
 
@@ -89,8 +118,12 @@ function isBlockedEntry(entry) {
     return !entry || String(entry.id ?? "").includes("caelestia-shell");
 }
 
+function isShellEntry(entry) {
+    return !!entry && String(entry.id ?? "").includes("caelestia-shell");
+}
+
 function primaryAction(actions) {
-    var list = actions ?? [];
+    var list = actionList(actions);
     return list.find(function (a) {
         return a.identifier === "default";
     }) ?? list.find(function (a) {
