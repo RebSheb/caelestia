@@ -181,6 +181,20 @@ StyledWindow {
 
         target: DesktopPort.windows
     }
+    // A context menu often gains its size after the keyboard handoff.
+    // Behind a fullscreen window that later layout does not get a frame
+    // unless the layer surface is committed again.
+    Connections {
+        function onImplicitWidthChanged(): void {
+            root.queueLayerSurfaceCommit();
+        }
+
+        function onImplicitHeightChanged(): void {
+            root.queueLayerSurfaceCommit();
+        }
+
+        target: panels.popoutsWrapper
+    }
     FocusReturn {
         active: root.wantsKeyboard
     }
