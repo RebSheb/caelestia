@@ -85,7 +85,7 @@ ColumnLayout {
     property bool _isSidebarOpen: false
     readonly property real minWidth: 200 * root.scaleOffset
     readonly property real maxWidth: 480 * root.scaleOffset
-    readonly property real metricsWidth: Math.max(metrics.advanceWidth(qsTr("Pin to dock")), metrics.advanceWidth(qsTr("Unpin from dock")), metrics.advanceWidth(qsTr("Show all windows")), metrics.advanceWidth(qsTr("Open new window")), metrics.advanceWidth(qsTr("End task")) + 36 * root.scaleOffset, metrics.advanceWidth(qsTr("Minimize")), metrics.advanceWidth(qsTr("Restore")), metrics.advanceWidth(qsTr("Maximize")), metrics.advanceWidth(qsTr("Keep above")), metrics.advanceWidth(qsTr("Stop keeping above")), metrics.advanceWidth(qsTr("Fullscreen")), metrics.advanceWidth(qsTr("Leave fullscreen")), metrics.advanceWidth(qsTr("Move to desktop")), metrics.advanceWidth(qsTr("Move to screen")), metrics.advanceWidth(qsTr("All desktops")), metrics.advanceWidth(qsTr("Close")), metrics.advanceWidth(qsTr("Close all")), metrics.advanceWidth(qsTr("Back")))
+    readonly property real metricsWidth: Math.max(metrics.advanceWidth(qsTr("Pin to dock")), metrics.advanceWidth(qsTr("Unpin from dock")), metrics.advanceWidth(qsTr("Show all windows")), metrics.advanceWidth(qsTr("Open new window")), metrics.advanceWidth(qsTr("End task")) + 36 * root.scaleOffset, metrics.advanceWidth(qsTr("Move")), metrics.advanceWidth(qsTr("Resize")), metrics.advanceWidth(qsTr("Minimize")), metrics.advanceWidth(qsTr("Restore")), metrics.advanceWidth(qsTr("Maximize")), metrics.advanceWidth(qsTr("Keep above")), metrics.advanceWidth(qsTr("Stop keeping above")), metrics.advanceWidth(qsTr("Fullscreen")), metrics.advanceWidth(qsTr("Leave fullscreen")), metrics.advanceWidth(qsTr("Move to desktop")), metrics.advanceWidth(qsTr("Move to screen")), metrics.advanceWidth(qsTr("All desktops")), metrics.advanceWidth(qsTr("Close")), metrics.advanceWidth(qsTr("Close all")), metrics.advanceWidth(qsTr("Back")))
     readonly property real recentMetricsWidth: {
         let widest = metrics.advanceWidth(qsTr("Recent files"));
         for (const entry of Recents.entries)
@@ -134,6 +134,20 @@ ColumnLayout {
 
     function toggleSection(name: string): void {
         root.expandedSection = root.expandedSection === name ? "" : name;
+    }
+
+    function startInteractive(win: var, resize: bool): void {
+        if (!win || !win.address)
+            return;
+        const address = String(win.address);
+        // Close first so the overlay drops its full-screen input mask. The
+        // port then restores, activates, and waits for the close fade
+        // before asking KWin to take the pointer.
+        root.closeMenu();
+        if (resize)
+            DesktopPort.windows.requestResize(address);
+        else
+            DesktopPort.windows.requestMove(address);
     }
 
     function minimizeOrRestore(win: var): void {
@@ -353,6 +367,24 @@ ColumnLayout {
                 fontScale: root.fontScale
 
                 onActivated: root.closeAllWindows()
+            }
+
+            DockAction {
+                visible: root.showingWindowActions
+                label: qsTr("Move")
+                scaleOffset: root.scaleOffset
+                fontScale: root.fontScale
+
+                onActivated: root.startInteractive(root.activeWindow, false)
+            }
+
+            DockAction {
+                visible: root.showingWindowActions
+                label: qsTr("Resize")
+                scaleOffset: root.scaleOffset
+                fontScale: root.fontScale
+
+                onActivated: root.startInteractive(root.activeWindow, true)
             }
 
             DockAction {
