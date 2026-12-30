@@ -97,6 +97,11 @@ void NetworkUsage::tick() {
     m_prevRx = totalRx;
     m_prevTx = totalTx;
 
+    const qreal previousDownloadTotal = m_downloadTotal;
+    const qreal previousUploadTotal = m_uploadTotal;
+    const qreal previousDownloadSpeed = m_downloadSpeed;
+    const qreal previousUploadSpeed = m_uploadSpeed;
+
     m_downloadTotal += static_cast<qreal>(rxDelta);
     m_uploadTotal += static_cast<qreal>(txDelta);
 
@@ -109,7 +114,10 @@ void NetworkUsage::tick() {
         emit samplesUpdated();
     }
 
-    emit changed();
+    if (m_downloadTotal != previousDownloadTotal || m_uploadTotal != previousUploadTotal ||
+        m_downloadSpeed != previousDownloadSpeed || m_uploadSpeed != previousUploadSpeed) {
+        emit changed();
+    }
 }
 
 } // namespace caelestia::services
