@@ -352,6 +352,8 @@ public:
     bool lastFullscreen = false;
     QString lastMaximizedAddress;
     bool lastMaximized = false;
+    QString lastMoveAddress;
+    QString lastResizeAddress;
     QString lastHighlight;
     int clearHighlightCalls = 0;
     QString lastMenuService;
@@ -424,6 +426,10 @@ public:
         lastMaximizedAddress = address;
         lastMaximized = maximized;
     }
+
+    void requestMove(const QString& address) override { lastMoveAddress = address; }
+
+    void requestResize(const QString& address) override { lastResizeAddress = address; }
 
     void highlightWindow(const QString& address) override { lastHighlight = address; }
 
@@ -1478,6 +1484,8 @@ private slots:
         windows->sendToOutput(QStringLiteral("a2"), QStringLiteral("DP-1"));
         windows->setFullscreen(QStringLiteral("a1"), true);
         windows->setMaximized(QStringLiteral("a2"), true);
+        windows->requestMove(QStringLiteral("a1"));
+        windows->requestResize(QStringLiteral("a2"));
         windows->highlightWindow(QStringLiteral("a1"));
         windows->clearHighlight();
         windows->showAppMenu(QStringLiteral("svc"), QStringLiteral("/Menu"), 10, 20, 3);
@@ -1497,6 +1505,8 @@ private slots:
         QCOMPARE(fake->lastFullscreenAddress, QStringLiteral("a1"));
         QCOMPARE(fake->lastFullscreen, true);
         QCOMPARE(fake->lastMaximized, true);
+        QCOMPARE(fake->lastMoveAddress, QStringLiteral("a1"));
+        QCOMPARE(fake->lastResizeAddress, QStringLiteral("a2"));
         QCOMPARE(fake->lastHighlight, QStringLiteral("a1"));
         QCOMPARE(fake->clearHighlightCalls, 1);
         QCOMPARE(fake->lastMenuService, QStringLiteral("svc"));

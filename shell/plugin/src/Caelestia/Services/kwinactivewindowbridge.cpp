@@ -678,6 +678,60 @@ void KWinActiveWindowBridge::setMaximized(const QString& address, bool maximized
     }
 }
 
+void KWinActiveWindowBridge::requestMove(const QString& address) {
+    startInteractiveOperation(address, false);
+}
+
+void KWinActiveWindowBridge::requestResize(const QString& address) {
+    startInteractiveOperation(address, true);
+}
+
+void KWinActiveWindowBridge::startInteractiveOperation(const QString& address, bool resize) {
+    if (address.isEmpty() || !PlasmaWindows::instance()->handleFor(address))
+        return;
+
+    // Plasma's task manager activates the window, then asks KWin to start
+    // the built-in interactive move or resize. focusWindow also restores a
+    // minimized window so the operation has a mapped surface to grab.
+    focusWindow(address);
+
+    const int generation = ++m_interactiveGeneration;
+    // The dock context menu fades out over 200ms and holds a full-screen
+    // input mask while it is open. Wait until that grab is gone, otherwise
+    // KWin cannot take the pointer.
+    QTimer::singleShot(250, this, [this, address, resize, generation]() {
+        finishInteractiveOperation(address, resize, generation, 0);
+    });
+}
+
+void KWinActiveWindowBridge::finishInteractiveOperation(
+    const QString& address, bool resize, int generation, int waitedMs) {
+    if (generation != m_interactiveGeneration)
+        return;
+    auto* handle = PlasmaWindows::instance()->handleFor(address);
+    if (!handle)
+        return;
+
+    // Unminimize is asynchronous, and KWin's request_move does not restore a
+    // minimized window. Wait until the surface is mapped again.
+    if (handle->isMinimized() && waitedMs < 500) {
+        handle->setState(QtWayland::org_kde_plasma_window_management::state_minimized, false);
+        handle->setState(QtWayland::org_kde_plasma_window_management::state_active, true);
+        QTimer::singleShot(50, this, [this, address, resize, generation, waitedMs]() {
+            finishInteractiveOperation(address, resize, generation, waitedMs + 50);
+        });
+        return;
+    }
+    if (handle->isMinimized())
+        return;
+
+    handle->setState(QtWayland::org_kde_plasma_window_management::state_active, true);
+    if (resize)
+        handle->request_resize();
+    else
+        handle->request_move();
+}
+
 void KWinActiveWindowBridge::highlightWindow(const QString& address) {
     if (address == m_highlightedAddress && !address.isEmpty()) {
         return;

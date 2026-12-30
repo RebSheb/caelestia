@@ -56,6 +56,8 @@ public:
     Q_INVOKABLE void sendToOutput(const QString& address, const QString& outputName);
     Q_INVOKABLE void setFullscreen(const QString& address, bool fullscreen);
     Q_INVOKABLE void setMaximized(const QString& address, bool maximized);
+    Q_INVOKABLE void requestMove(const QString& address);
+    Q_INVOKABLE void requestResize(const QString& address);
     Q_INVOKABLE void highlightWindow(const QString& address);
     Q_INVOKABLE void clearHighlight();
     Q_INVOKABLE void showAppMenu(const QString& service, const QString& objectPath, int x, int y, int actionId = 0);
@@ -91,6 +93,8 @@ private:
     QScreen* screenNamed(const QString& name) const;
     void hopWindowTowardOutput();
     void invokeKwinShortcut(const QString& action);
+    void startInteractiveOperation(const QString& address, bool resize);
+    void finishInteractiveOperation(const QString& address, bool resize, int generation, int waitedMs);
 
     QVariantMap m_activeWindow;
     QVariantMap m_lastActiveWindow;
@@ -110,6 +114,7 @@ private:
     QString m_pendingOutputName;
     int m_pendingOutputHops = 0;
     int m_pendingOutputGeneration = 0;
+    int m_interactiveGeneration = 0;
 };
 
 } // namespace caelestia::services
