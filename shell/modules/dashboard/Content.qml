@@ -225,7 +225,9 @@ Item {
             Component {
                 id: performanceComponent
 
-                Performance {}
+                Performance {
+                    live: root.visibilities.dashboard
+                }
             }
 
             Component {
