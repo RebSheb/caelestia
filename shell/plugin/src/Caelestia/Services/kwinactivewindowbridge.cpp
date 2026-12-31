@@ -803,6 +803,13 @@ void KWinActiveWindowBridge::startInteractiveOperation(const QString& address, b
     // minimized window so the operation has a mapped surface to grab.
     focusWindow(address);
 
+    // Interactive resize needs a free-floating geometry. A maximised
+    // window ignores edge drags until it is restored.
+    if (resize) {
+        if (auto* handle = PlasmaWindows::instance()->handleFor(address); handle && handle->isMaximized())
+            handle->setState(QtWayland::org_kde_plasma_window_management::state_maximized, false);
+    }
+
     const int generation = ++m_interactiveGeneration;
     // The dock context menu fades out over 200ms and holds a full-screen
     // input mask while it is open. Wait until that grab is gone, otherwise
