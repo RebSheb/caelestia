@@ -105,7 +105,3 @@ function screenEntries(monitors, win) {
     }
     return entries;
 }
-
-function addressesOf(tile) {
-    return windowsOf(tile).map(win => String(win.address));
-}

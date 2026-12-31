@@ -60,7 +60,6 @@ const screens = DockWindowMenu.screenEntries([{ name: "DP-1" }, { name: "HDMI-A-
 assert.strictEqual(screens.length, 2);
 assert.strictEqual(screens[0].current, true);
 assert.strictEqual(screens[1].current, false);
-assert.deepStrictEqual(DockWindowMenu.addressesOf({ toplevels: [{ address: "a" }, { address: "b" }] }), ["a", "b"]);
 '
 }
 
