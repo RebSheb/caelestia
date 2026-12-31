@@ -93,6 +93,11 @@ private:
     void rebuildIndex();
     static const QScreen* screenNamed(const QString& name);
     void hopWindowTowardOutput();
+    void invokePendingOutputShortcut();
+    void finishOutputHop();
+    void clearOutputMove();
+    void watchOutputMoveHandle(PlasmaWindowHandle* handle);
+    QString liveOutputName(const PlasmaWindowHandle* window) const;
     static void invokeKwinShortcut(const QString& action);
     void startInteractiveOperation(const QString& address, bool resize);
     void finishInteractiveOperation(const QString& address, bool resize, int generation, int waitedMs);
@@ -111,10 +116,14 @@ private:
     QTimer m_updateTimer;
     QTimer m_fullscreenTimer;
     QTimer m_outputMoveTimer;
+    QTimer m_outputFocusTimer;
     QString m_pendingOutputAddress;
     QString m_pendingOutputName;
+    QString m_pendingOutputFrom;
+    QMetaObject::Connection m_outputMoveGeometryConnection;
+    QMetaObject::Connection m_outputMoveStateConnection;
     int m_pendingOutputHops = 0;
-    int m_pendingOutputGeneration = 0;
+    bool m_outputHopInFlight = false;
     int m_interactiveGeneration = 0;
 };
 
