@@ -329,4 +329,32 @@ assert.strictEqual(activateApp(), false, 'nothing is launched without a desktop 
 "
 }
 
+test_history_keeps_matching_hints() {
+    check_qml_function "persisted notifications keep the hints used to find the sender" "$REPO_ROOT/shell/services/Notifs.qml" toPlainList '
+globalThis.root = {
+    notClosed: () => [{
+        shellRaised: false,
+        time: 1,
+        id: "n1",
+        summary: "Hi",
+        body: "Body",
+        appIcon: "grok",
+        appName: "Grok",
+        image: "",
+        desktopEntry: "",
+        hints: { "sender-pid": 77, "desktop-entry": "grok" },
+        expireTimeout: 5000,
+        urgency: 1,
+        resident: true,
+        hasActionIcons: false,
+        actions: []
+    }]
+};
+const saved = toPlainList();
+assert.strictEqual(saved.length, 1);
+assert.deepStrictEqual(saved[0].hints, { "sender-pid": 77, "desktop-entry": "grok" });
+assert.strictEqual(saved[0].resident, true);
+'
+}
+
 run_tests
