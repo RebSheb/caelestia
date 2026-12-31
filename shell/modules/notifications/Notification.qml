@@ -129,8 +129,8 @@ StyledRect {
             if (!Config.notifs.actionOnClick || event.button !== Qt.LeftButton || swiped || (root.expanded && body.hoveredLink))
                 return;
 
-            root.modelData.activate();
-            root.modelData.popup = false;
+            if (root.modelData.activate() && !root.modelData.resident)
+                root.modelData.popup = false;
         }
 
         Item {
