@@ -4,6 +4,7 @@
 
 #include <sensors/sensors.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cstdlib>
@@ -95,9 +96,9 @@ void cacheCpuSensors() {
             }
 
             if (labelStartsWith(label, "Package id ") || labelEquals(label, "Tdie")) {
-                g_cpuPrimary.push_back({ chip, feat });
+                g_cpuPrimary.push_back({ .chip = chip, .feat = feat });
             } else if (labelEquals(label, "Tctl")) {
-                g_cpuFallback.push_back({ chip, feat });
+                g_cpuFallback.push_back({ .chip = chip, .feat = feat });
             }
         }
     }
@@ -133,9 +134,9 @@ void cacheGpuSensors() {
             const bool isFallback = labelEquals(label, "junction") || labelEquals(label, "mem");
 
             if (isPrimary) {
-                g_gpuPrimary.push_back({ chip, feat });
+                g_gpuPrimary.push_back({ .chip = chip, .feat = feat });
             } else if (isFallback) {
-                g_gpuFallback.push_back({ chip, feat });
+                g_gpuFallback.push_back({ .chip = chip, .feat = feat });
             }
         }
     }
@@ -146,7 +147,7 @@ void cacheGpuSensors() {
 [[nodiscard]] std::optional<double> lastTemp(const std::vector<TempSensor>& sensors) {
     std::optional<double> value;
     for (const TempSensor& sensor : sensors) {
-        if (auto v = readTempInput(sensor.chip, sensor.feat)) {
+        if (const auto v = readTempInput(sensor.chip, sensor.feat)) {
             value = v;
         }
     }
@@ -156,10 +157,8 @@ void cacheGpuSensors() {
 [[nodiscard]] std::optional<double> maxTemp(const std::vector<TempSensor>& sensors) {
     double maxValue = -1.0;
     for (const TempSensor& sensor : sensors) {
-        if (auto v = readTempInput(sensor.chip, sensor.feat)) {
-            if (*v > maxValue) {
-                maxValue = *v;
-            }
+        if (const auto v = readTempInput(sensor.chip, sensor.feat)) {
+            maxValue = std::max(maxValue, *v);
         }
     }
     if (maxValue >= 0.0) {
@@ -180,7 +179,7 @@ std::optional<double> cpuPackageTemp() {
         return std::nullopt;
     }
 
-    std::lock_guard<std::mutex> lock(g_cacheMutex);
+    const std::scoped_lock lock(g_cacheMutex);
     if (!g_cpuCached) {
         cacheCpuSensors();
     }
@@ -199,7 +198,7 @@ std::optional<double> gpuPciAverageTemp() {
 
     // Prefer the maximum primary GPU temperature across all PCI GPU devices;
     // if none found, fall back to the maximum fallback sensor.
-    std::lock_guard<std::mutex> lock(g_cacheMutex);
+    const std::scoped_lock lock(g_cacheMutex);
     if (!g_gpuCached) {
         cacheGpuSensors();
     }

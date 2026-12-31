@@ -1,13 +1,17 @@
 #include "windowscreencast.hpp"
 
 #include <QtGui/qscreen_platform.h>
+#include <qloggingcategory.h>
 
 #include <QDebug>
 #include <QGuiApplication>
-#include <QLoggingCategory>
 #include <QScreen>
 
+namespace {
+
 Q_LOGGING_CATEGORY(lcWindowScreencast, "caelestia.services.screencast", QtInfoMsg)
+
+}
 
 namespace caelestia::services {
 

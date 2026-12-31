@@ -97,10 +97,8 @@ void NetworkUsage::tick() {
     m_prevRx = totalRx;
     m_prevTx = totalTx;
 
-    const qreal previousDownloadTotal = m_downloadTotal;
-    const qreal previousUploadTotal = m_uploadTotal;
-    const qreal previousDownloadSpeed = m_downloadSpeed;
-    const qreal previousUploadSpeed = m_uploadSpeed;
+    const bool totalsChanged = rxDelta != 0 || txDelta != 0;
+    const bool wasMoving = m_downloadSpeed > 0.0 || m_uploadSpeed > 0.0;
 
     m_downloadTotal += static_cast<qreal>(rxDelta);
     m_uploadTotal += static_cast<qreal>(txDelta);
@@ -114,8 +112,9 @@ void NetworkUsage::tick() {
         emit samplesUpdated();
     }
 
-    if (m_downloadTotal != previousDownloadTotal || m_uploadTotal != previousUploadTotal ||
-        m_downloadSpeed != previousDownloadSpeed || m_uploadSpeed != previousUploadSpeed) {
+    // Idle ticks leave totals and speeds where they are. Skip changed()
+    // then so UsageHistory does not wake QML bindings once a second.
+    if (totalsChanged || (elapsed > 0.0 && wasMoving)) {
         emit changed();
     }
 }
