@@ -59,6 +59,8 @@ KWinActiveWindowBridge::KWinActiveWindowBridge(QObject* parent)
          }) {
         connect(m_workspaceState, signal, this, &KWinActiveWindowBridge::scheduleFullscreenUpdate);
     }
+    connect(m_workspaceState, &KWinWorkspaceState::workspacesChanged, this,
+        &KWinActiveWindowBridge::scheduleWindowListUpdate);
 
     // Clear any stale highlight from a previous session or crash on startup
     clearHighlight();
@@ -347,6 +349,32 @@ QStringList KWinActiveWindowBridge::desktopUuids(const PlasmaWindowHandle* windo
     return uuids;
 }
 
+bool KWinActiveWindowBridge::windowOnAllDesktops(const PlasmaWindowHandle* window) const {
+    // Plasma reports a window that is on every desktop with an empty list.
+    // The same empty list appears before the compositor has published any
+    // virtual desktops, and before this window has received its initial
+    // state. Those cases are unknown, not "all desktops".
+    if (!window || !window->hasInitialState() || !m_workspaceState)
+        return false;
+
+    const QVariantList workspaces = m_workspaceState->workspaces();
+    if (workspaces.isEmpty())
+        return false;
+
+    const QStringList assigned = desktopUuids(window);
+    if (assigned.isEmpty())
+        return true;
+    if (workspaces.size() < 2)
+        return false;
+
+    for (const QVariant& workspace : workspaces) {
+        const QString id = workspace.toMap().value(QStringLiteral("id")).toString();
+        if (id.isEmpty() || !assigned.contains(id))
+            return false;
+    }
+    return true;
+}
+
 void KWinActiveWindowBridge::rebuildIndex() {
     m_windowIndex.clear();
     m_windowIndex.reserve(m_windowList.size());
@@ -500,7 +528,7 @@ QVariantMap KWinActiveWindowBridge::windowToVariant(PlasmaWindowHandle* w) const
         { QStringLiteral("x"), w->x() }, { QStringLiteral("y"), w->y() }, { QStringLiteral("width"), w->width() },
         { QStringLiteral("height"), w->height() }, { QStringLiteral("fullscreen"), w->isFullscreen() },
         { QStringLiteral("maximized"), w->isMaximized() }, { QStringLiteral("minimized"), w->isMinimized() },
-        { QStringLiteral("keepAbove"), w->isKeepAbove() }, { QStringLiteral("onAllDesktops"), w->desktops().isEmpty() },
+        { QStringLiteral("keepAbove"), w->isKeepAbove() }, { QStringLiteral("onAllDesktops"), windowOnAllDesktops(w) },
         { QStringLiteral("focused"), w->isActive() },
         { QStringLiteral("floating"), !w->isFullscreen() && !w->isMaximized() },
         { QStringLiteral("output"), getOutputNameForGeometry(w->x(), w->y(), w->width(), w->height()) },

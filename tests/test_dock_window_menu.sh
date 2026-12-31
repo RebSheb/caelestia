@@ -52,6 +52,10 @@ assert.strictEqual(desktops[2].current, false);
 const all = DockWindowMenu.desktopEntries([{ index: 1, name: "1" }], { onAllDesktops: true, workspace: { id: -1 } });
 assert.strictEqual(all[1].current, true);
 
+const unknown = DockWindowMenu.desktopEntries([{ index: 1, name: "1" }], { onAllDesktops: false, workspace: { id: -1 } });
+assert.strictEqual(unknown[0].current, false);
+assert.strictEqual(unknown[1].current, false);
+
 const screens = DockWindowMenu.screenEntries([{ name: "DP-1" }, { name: "HDMI-A-1" }, { name: "" }], win);
 assert.strictEqual(screens.length, 2);
 assert.strictEqual(screens[0].current, true);

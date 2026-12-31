@@ -87,6 +87,7 @@ private:
 
     QVariantMap windowToVariant(PlasmaWindowHandle* w) const;
     QStringList desktopUuids(const PlasmaWindowHandle* window) const;
+    bool windowOnAllDesktops(const PlasmaWindowHandle* window) const;
     QString getOutputNameForGeometry(int x, int y, int w, int h) const;
     void onStateChanged(PlasmaWindowHandle* handle);
     void rebuildIndex();
