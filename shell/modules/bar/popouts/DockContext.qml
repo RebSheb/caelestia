@@ -114,7 +114,7 @@ ColumnLayout {
 
     function openRecent(entry: var): void {
         Launch.exec(["xdg-open", entry.path]);
-        root.popouts.hasCurrent = false;
+        root.closeMenu();
     }
 
     function closeMenu(): void {
