@@ -100,7 +100,9 @@ private:
     QString liveOutputName(const PlasmaWindowHandle* window) const;
     static void invokeKwinShortcut(const QString& action);
     void startInteractiveOperation(const QString& address, bool resize);
-    void finishInteractiveOperation(const QString& address, bool resize, int generation, int waitedMs);
+    void tryFinishInteractiveOperation();
+    void clearInteractiveOperation();
+    void watchInteractiveHandle(PlasmaWindowHandle* handle);
 
     QVariantMap m_activeWindow;
     QVariantMap m_lastActiveWindow;
@@ -124,7 +126,12 @@ private:
     QMetaObject::Connection m_outputMoveStateConnection;
     int m_pendingOutputHops = 0;
     bool m_outputHopInFlight = false;
-    int m_interactiveGeneration = 0;
+    QTimer m_interactiveTimer;
+    QTimer m_interactiveFallback;
+    QString m_interactiveAddress;
+    QMetaObject::Connection m_interactiveStateConnection;
+    int m_interactiveWaitedMs = 0;
+    bool m_interactiveResize = false;
 };
 
 } // namespace caelestia::services

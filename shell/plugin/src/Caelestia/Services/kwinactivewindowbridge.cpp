@@ -43,6 +43,17 @@ KWinActiveWindowBridge::KWinActiveWindowBridge(QObject* parent)
     m_outputFocusTimer.setInterval(120);
     connect(&m_outputFocusTimer, &QTimer::timeout, this, &KWinActiveWindowBridge::invokePendingOutputShortcut);
 
+    m_interactiveTimer.setSingleShot(true);
+    m_interactiveTimer.setInterval(0);
+    connect(&m_interactiveTimer, &QTimer::timeout, this, &KWinActiveWindowBridge::tryFinishInteractiveOperation);
+
+    m_interactiveFallback.setSingleShot(true);
+    m_interactiveFallback.setInterval(250);
+    connect(&m_interactiveFallback, &QTimer::timeout, this, [this] {
+        m_interactiveWaitedMs += 250;
+        tryFinishInteractiveOperation();
+    });
+
     auto* plasmaWindows = PlasmaWindows::instance();
     connect(plasmaWindows, &PlasmaWindows::windowAdded, this, &KWinActiveWindowBridge::onWindowAdded);
     connect(plasmaWindows, &PlasmaWindows::handleLost, this, &KWinActiveWindowBridge::onWindowLost);
@@ -217,6 +228,8 @@ void KWinActiveWindowBridge::onWindowLost(const QString& uuid) {
     }
     if (m_pendingOutputAddress == uuid)
         clearOutputMove();
+    if (m_interactiveAddress == uuid)
+        clearInteractiveOperation();
     if (m_lastActiveWindow.value(QStringLiteral("address")).toString() == uuid) {
         m_lastActiveWindow.clear();
         emit lastActiveWindowChanged();
@@ -794,9 +807,32 @@ void KWinActiveWindowBridge::requestResize(const QString& address) {
     startInteractiveOperation(address, true);
 }
 
-void KWinActiveWindowBridge::startInteractiveOperation(const QString& address, bool resize) {
-    if (address.isEmpty() || !PlasmaWindows::instance()->handleFor(address))
+void KWinActiveWindowBridge::clearInteractiveOperation() {
+    m_interactiveTimer.stop();
+    m_interactiveFallback.stop();
+    QObject::disconnect(m_interactiveStateConnection);
+    m_interactiveAddress.clear();
+    m_interactiveWaitedMs = 0;
+    m_interactiveResize = false;
+}
+
+void KWinActiveWindowBridge::watchInteractiveHandle(PlasmaWindowHandle* handle) {
+    QObject::disconnect(m_interactiveStateConnection);
+    if (!handle)
         return;
+    m_interactiveStateConnection = connect(
+        handle, &PlasmaWindowHandle::stateChanged, this, &KWinActiveWindowBridge::tryFinishInteractiveOperation);
+}
+
+void KWinActiveWindowBridge::startInteractiveOperation(const QString& address, bool resize) {
+    auto* handle = PlasmaWindows::instance()->handleFor(address);
+    if (address.isEmpty() || !handle)
+        return;
+
+    clearInteractiveOperation();
+    m_interactiveAddress = address;
+    m_interactiveResize = resize;
+    watchInteractiveHandle(handle);
 
     // Plasma's task manager activates the window, then asks KWin to start
     // the built-in interactive move or resize. focusWindow also restores a
@@ -805,46 +841,58 @@ void KWinActiveWindowBridge::startInteractiveOperation(const QString& address, b
 
     // Interactive resize needs a free-floating geometry. A maximised
     // window ignores edge drags until it is restored.
-    if (resize) {
-        if (auto* handle = PlasmaWindows::instance()->handleFor(address); handle && handle->isMaximized())
-            handle->setState(QtWayland::org_kde_plasma_window_management::state_maximized, false);
-    }
+    if (resize && handle->isMaximized())
+        handle->setState(QtWayland::org_kde_plasma_window_management::state_maximized, false);
 
-    const int generation = ++m_interactiveGeneration;
-    // The dock context menu fades out over 200ms and holds a full-screen
-    // input mask while it is open. Wait until that grab is gone, otherwise
-    // KWin cannot take the pointer.
-    QTimer::singleShot(250, this, [this, address, resize, generation] {
-        finishInteractiveOperation(address, resize, generation, 0);
-    });
+    // The dock menu drops its full-screen input mask when it closes. Start
+    // on the next event-loop turn so that close can land, then follow the
+    // window state. The fallback covers a missed state or mask event.
+    m_interactiveTimer.start();
+    m_interactiveFallback.start();
 }
 
-void KWinActiveWindowBridge::finishInteractiveOperation(
-    const QString& address, bool resize, int generation, int waitedMs) {
-    if (generation != m_interactiveGeneration)
-        return;
-    auto* handle = PlasmaWindows::instance()->handleFor(address);
-    if (!handle)
+void KWinActiveWindowBridge::tryFinishInteractiveOperation() {
+    if (m_interactiveAddress.isEmpty())
         return;
 
-    // Unminimize is asynchronous, and KWin's request_move does not restore a
-    // minimized window. Wait until the surface is mapped again.
-    if (handle->isMinimized() && waitedMs < 500) {
-        handle->setState(QtWayland::org_kde_plasma_window_management::state_minimized, false);
-        handle->setState(QtWayland::org_kde_plasma_window_management::state_active, true);
-        QTimer::singleShot(50, this, [this, address, resize, generation, waitedMs] {
-            finishInteractiveOperation(address, resize, generation, waitedMs + 50);
-        });
+    auto* handle = PlasmaWindows::instance()->handleFor(m_interactiveAddress);
+    if (!handle) {
+        clearInteractiveOperation();
         return;
     }
-    if (handle->isMinimized())
+
+    const bool waitingForRestore = handle->isMinimized() || (m_interactiveResize && handle->isMaximized());
+    if (waitingForRestore && m_interactiveWaitedMs < 500) {
+        if (handle->isMinimized())
+            handle->setState(QtWayland::org_kde_plasma_window_management::state_minimized, false);
+        if (m_interactiveResize && handle->isMaximized())
+            handle->setState(QtWayland::org_kde_plasma_window_management::state_maximized, false);
+        handle->setState(QtWayland::org_kde_plasma_window_management::state_active, true);
+        if (!m_interactiveFallback.isActive())
+            m_interactiveFallback.start();
         return;
+    }
+    if (waitingForRestore) {
+        clearInteractiveOperation();
+        return;
+    }
+
+    // Give the compositor one turn to drop the menu grab. If the window is
+    // already mapped and restored, that deferred start is enough. The
+    // fallback still fires if this turn never runs the request.
+    if (!handle->isActive() && m_interactiveWaitedMs < 250) {
+        handle->setState(QtWayland::org_kde_plasma_window_management::state_active, true);
+        if (!m_interactiveFallback.isActive())
+            m_interactiveFallback.start();
+        return;
+    }
 
     handle->setState(QtWayland::org_kde_plasma_window_management::state_active, true);
-    if (resize)
+    if (m_interactiveResize)
         handle->request_resize();
     else
         handle->request_move();
+    clearInteractiveOperation();
 }
 
 void KWinActiveWindowBridge::highlightWindow(const QString& address) {
