@@ -7,6 +7,7 @@
 #include <QTimer>
 #include <QtDBus/QDBusConnection>
 #include <QtDBus/QDBusMessage>
+#include <algorithm>
 
 #include "kwinworkspacestate.hpp"
 #include "plasmawindows.hpp"
@@ -386,12 +387,10 @@ bool KWinActiveWindowBridge::windowOnAllDesktops(const PlasmaWindowHandle* windo
     if (workspaces.size() < 2)
         return false;
 
-    for (const QVariant& workspace : workspaces) {
+    return std::ranges::all_of(workspaces, [&assigned](const QVariant& workspace) {
         const QString id = workspace.toMap().value(QStringLiteral("id")).toString();
-        if (id.isEmpty() || !assigned.contains(id))
-            return false;
-    }
-    return true;
+        return !id.isEmpty() && assigned.contains(id);
+    });
 }
 
 void KWinActiveWindowBridge::rebuildIndex() {
@@ -407,7 +406,7 @@ void KWinActiveWindowBridge::rebuildIndex() {
 const QScreen* KWinActiveWindowBridge::screenNamed(const QString& name) {
     if (name.isEmpty())
         return nullptr;
-    for (QScreen* screen : QGuiApplication::screens()) {
+    for (const QScreen* screen : QGuiApplication::screens()) {
         if (screen->name() == name)
             return screen;
     }
@@ -449,7 +448,7 @@ void KWinActiveWindowBridge::watchOutputMoveHandle(PlasmaWindowHandle* handle) {
     m_outputMoveGeometryConnection = connect(handle, &PlasmaWindowHandle::geometryChanged, this, [this] {
         if (!m_outputHopInFlight || m_pendingOutputAddress.isEmpty())
             return;
-        auto* watched = PlasmaWindows::instance()->existingHandle(m_pendingOutputAddress);
+        const auto* watched = PlasmaWindows::instance()->existingHandle(m_pendingOutputAddress);
         if (!watched)
             return;
         if (liveOutputName(watched) != m_pendingOutputFrom)
@@ -458,7 +457,7 @@ void KWinActiveWindowBridge::watchOutputMoveHandle(PlasmaWindowHandle* handle) {
     m_outputMoveStateConnection = connect(handle, &PlasmaWindowHandle::stateChanged, this, [this] {
         if (m_outputHopInFlight || m_pendingOutputAddress.isEmpty())
             return;
-        auto* watched = PlasmaWindows::instance()->existingHandle(m_pendingOutputAddress);
+        const auto* watched = PlasmaWindows::instance()->existingHandle(m_pendingOutputAddress);
         if (watched && watched->isActive())
             invokePendingOutputShortcut();
     });
@@ -520,7 +519,7 @@ void KWinActiveWindowBridge::invokePendingOutputShortcut() {
 
     m_outputFocusTimer.stop();
 
-    auto* handle = PlasmaWindows::instance()->handleFor(m_pendingOutputAddress);
+    const auto* handle = PlasmaWindows::instance()->handleFor(m_pendingOutputAddress);
     const QScreen* target = screenNamed(m_pendingOutputName);
     if (!handle || !target) {
         clearOutputMove();
