@@ -58,14 +58,17 @@ function matchingWindows(windows, names, entry, classNamesApp, pid) {
     if (entry)
         all.push(entry.id ?? "", entry.startupClass ?? "", entry.name ?? "");
     var senderPid = Number(pid) || 0;
-    if (!windows || (all.length === 0 && senderPid <= 0))
+    if (!windows || all.length === 0)
         return [];
     return windows.filter(function (w) {
-        if (!w)
+        if (!w || !classNamesApp(w.class ?? "", all))
             return false;
-        if (senderPid > 0 && Number(w.pid) === senderPid)
-            return true;
-        return all.length > 0 && classNamesApp(w.class ?? "", all);
+        // A reused PID can belong to another app. Keep the PID only as a
+        // narrower check once the window class or app id already matches.
+        var windowPid = Number(w.pid) || 0;
+        if (senderPid > 0 && windowPid > 0 && windowPid !== senderPid)
+            return false;
+        return true;
     });
 }
 
