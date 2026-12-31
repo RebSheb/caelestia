@@ -227,14 +227,14 @@ assert.strictEqual(appCalls, 4, 'a missing action is ignored');
 "
 }
 
-test_invoke_action_raises_before_invoking() {
+test_invoke_action_invokes_before_raising() {
     local loader
     loader="$(notif_app_loader)"
-    check_qml_function "opening actions raise the app before ActionInvoked" "$NOTIF_DATA" invokeAction "$loader
+    check_qml_function "opening actions invoke before raising the app" "$NOTIF_DATA" invokeAction "$loader
 const order = [];
 globalThis.notif = { activateApp: () => { order.push('focus'); return true; } };
 invokeAction({ identifier: 'default', invoke: () => { order.push('invoke'); } });
-assert.deepStrictEqual(order, ['focus', 'invoke']);
+assert.deepStrictEqual(order, ['invoke', 'focus']);
 "
 }
 

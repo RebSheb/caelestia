@@ -297,14 +297,14 @@ QtObject {
         if (!action)
             return;
 
-        // Raise the sender first. Quickshell's ActionInvoked does not carry
-        // an xdg-activation token, so Chromium and Electron cannot lift
-        // their own windows on Wayland. History items restored from disk
-        // also lose the live invoke callback.
-        if (NotifApp.opensApp(action))
-            notif.activateApp();
+        // Let the action run first so an app that opens a specific window
+        // is not racing a raise of whichever window was focused before.
+        // Quickshell's ActionInvoked still has no xdg-activation token, so
+        // raise afterwards. History items restored from disk lose invoke.
         if (typeof action.invoke === "function")
             action.invoke();
+        if (NotifApp.opensApp(action))
+            notif.activateApp();
     }
 
     function sendReply(text: string): void {
