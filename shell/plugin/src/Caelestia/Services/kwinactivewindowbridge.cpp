@@ -357,7 +357,7 @@ void KWinActiveWindowBridge::rebuildIndex() {
     }
 }
 
-QScreen* KWinActiveWindowBridge::screenNamed(const QString& name) const {
+const QScreen* KWinActiveWindowBridge::screenNamed(const QString& name) {
     if (name.isEmpty())
         return nullptr;
     for (QScreen* screen : QGuiApplication::screens()) {
@@ -391,7 +391,7 @@ void KWinActiveWindowBridge::hopWindowTowardOutput() {
     if (m_pendingOutputAddress.isEmpty() || m_pendingOutputName.isEmpty())
         return;
 
-    QScreen* target = screenNamed(m_pendingOutputName);
+    const QScreen* target = screenNamed(m_pendingOutputName);
     if (!target) {
         m_pendingOutputAddress.clear();
         m_pendingOutputName.clear();
@@ -408,8 +408,8 @@ void KWinActiveWindowBridge::hopWindowTowardOutput() {
         return;
     }
 
-    QScreen* current = screenNamed(window.value(QStringLiteral("output")).toString());
-    const int maxHops = qMax(2, QGuiApplication::screens().size() + 1);
+    const QScreen* current = screenNamed(window.value(QStringLiteral("output")).toString());
+    const qsizetype maxHops = qMax(qsizetype{ 2 }, QGuiApplication::screens().size() + 1);
     if (!current || current == target || m_pendingOutputHops >= maxHops) {
         m_pendingOutputAddress.clear();
         m_pendingOutputName.clear();
@@ -430,7 +430,7 @@ void KWinActiveWindowBridge::hopWindowTowardOutput() {
     const int generation = m_pendingOutputGeneration;
     ++m_pendingOutputHops;
     focusWindow(address);
-    QTimer::singleShot(120, this, [this, action, generation]() {
+    QTimer::singleShot(120, this, [this, action, generation] {
         if (generation != m_pendingOutputGeneration || m_pendingOutputAddress.isEmpty())
             return;
         invokeKwinShortcut(action);
@@ -637,7 +637,7 @@ void KWinActiveWindowBridge::setWindowDesktop(const QString& address, int deskto
     if (!handle)
         return;
 
-    auto* wsState = KWinWorkspaceState::instance();
+    const auto* wsState = KWinWorkspaceState::instance();
     if (!wsState)
         return;
 
@@ -699,7 +699,7 @@ void KWinActiveWindowBridge::startInteractiveOperation(const QString& address, b
     // The dock context menu fades out over 200ms and holds a full-screen
     // input mask while it is open. Wait until that grab is gone, otherwise
     // KWin cannot take the pointer.
-    QTimer::singleShot(250, this, [this, address, resize, generation]() {
+    QTimer::singleShot(250, this, [this, address, resize, generation] {
         finishInteractiveOperation(address, resize, generation, 0);
     });
 }
@@ -717,7 +717,7 @@ void KWinActiveWindowBridge::finishInteractiveOperation(
     if (handle->isMinimized() && waitedMs < 500) {
         handle->setState(QtWayland::org_kde_plasma_window_management::state_minimized, false);
         handle->setState(QtWayland::org_kde_plasma_window_management::state_active, true);
-        QTimer::singleShot(50, this, [this, address, resize, generation, waitedMs]() {
+        QTimer::singleShot(50, this, [this, address, resize, generation, waitedMs] {
             finishInteractiveOperation(address, resize, generation, waitedMs + 50);
         });
         return;

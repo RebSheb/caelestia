@@ -90,9 +90,9 @@ private:
     QString getOutputNameForGeometry(int x, int y, int w, int h) const;
     void onStateChanged(PlasmaWindowHandle* handle);
     void rebuildIndex();
-    QScreen* screenNamed(const QString& name) const;
+    static const QScreen* screenNamed(const QString& name);
     void hopWindowTowardOutput();
-    void invokeKwinShortcut(const QString& action);
+    static void invokeKwinShortcut(const QString& action);
     void startInteractiveOperation(const QString& address, bool resize);
     void finishInteractiveOperation(const QString& address, bool resize, int generation, int waitedMs);
 
