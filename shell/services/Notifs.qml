@@ -11,6 +11,7 @@ import Caelestia.Config
 import qs.components.misc
 import qs.services
 import qs.utils
+import "notifapp.js" as NotifApp
 import "notifquery.js" as NotifQuery
 
 Singleton {
@@ -242,7 +243,7 @@ Singleton {
                         appName: n.appName,
                         image: n.image,
                         desktopEntry: n.desktopEntry,
-                        hints: n.hints ?? ({}),
+                        hints: NotifApp.persistableHints(n.hints),
                         expireTimeout: n.expireTimeout,
                         urgency: n.urgency,
                         resident: n.resident,

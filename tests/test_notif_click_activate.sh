@@ -134,8 +134,9 @@ assert.deepStrictEqual(matches.map(w => w.address), ["min", "plain", "focused"])
 const entry = { id: "org.telegram.desktop", startupClass: "org.telegram", name: "Telegram" };
 assert.strictEqual(NotifApp.matchingWindows([{ class: "org.telegram.desktop" }], ["other"], entry, match).length, 1, "entry identities join window matching");
 assert.deepStrictEqual(NotifApp.matchingWindows([{ address: "pid", class: "org.telegram.desktop", pid: 4242 }], ["org.telegram.desktop"], null, match, 4242).map(w => w.address), ["pid"], "sender PID narrows a class match");
+assert.deepStrictEqual(NotifApp.matchingWindows([{ address: "other", class: "org.telegram.desktop", pid: 7 }, { address: "pid", class: "org.telegram.desktop", pid: 4242 }], ["org.telegram.desktop"], null, match, 4242).map(w => w.address), ["pid"], "sender PID picks the matching instance among same-class windows");
 assert.strictEqual(NotifApp.matchingWindows([{ address: "pid", class: "unrelated", pid: 4242 }], ["org.telegram.desktop"], null, match, 4242).length, 0, "sender PID alone does not match an unrelated class");
-assert.strictEqual(NotifApp.matchingWindows([{ address: "other", class: "org.telegram.desktop", pid: 7 }], ["org.telegram.desktop"], null, match, 4242).length, 0, "a class match with a different PID is rejected");
+assert.deepStrictEqual(NotifApp.matchingWindows([{ address: "other", class: "org.telegram.desktop", pid: 7 }], ["org.telegram.desktop"], null, match, 4242).map(w => w.address), ["other"], "a class match falls back when sender PID comes from a helper or notify-send");
 assert.strictEqual(NotifApp.chooseWindow(windows, "").address, "focused");
 assert.strictEqual(NotifApp.chooseWindow(windows, "plain").address, "plain");
 assert.strictEqual(NotifApp.chooseWindow([windows[0], windows[1]], "").address, "plain");
@@ -174,9 +175,26 @@ assert.strictEqual(NotifApp.opensApp(open), true);
 assert.strictEqual(NotifApp.opensApp(runThis), true);
 assert.strictEqual(NotifApp.opensApp(reply), false, "a sole non-opening action must not activate the app");
 assert.strictEqual(NotifApp.opensApp(null), false);
+assert.strictEqual(NotifApp.primaryAction([null, def]), def, "null entries do not crash primaryAction");
 assert.deepStrictEqual(NotifApp.visibleActions([{ identifier: "default", text: "Activate" }, { identifier: "settings", text: "Settings" }]).map(a => a.identifier), ["settings"]);
 assert.strictEqual(NotifApp.senderPid({ "sender-pid": 99 }), 99);
+assert.strictEqual(NotifApp.senderPid({ sender_pid: 42 }), 42);
+assert.strictEqual(NotifApp.senderPid({ "sender-pid": " 42 " }), 42);
+assert.strictEqual(NotifApp.senderPid({ "sender-pid": "42abc" }), 0);
+assert.strictEqual(NotifApp.senderPid({ "sender-pid": true }), 0);
+assert.strictEqual(NotifApp.senderPid({ "sender-pid": 12.5 }), 0);
+assert.strictEqual(NotifApp.senderPid({ "sender-pid": [77] }), 0);
+assert.strictEqual(NotifApp.senderPid({ "sender-pid": Infinity }), 0);
+assert.strictEqual(NotifApp.senderPid({ "sender-pid": NaN }), 0);
+assert.strictEqual(NotifApp.senderPid({ "sender-pid": -5 }), 0);
+assert.strictEqual(NotifApp.senderPid({ "sender-pid": 0, sender_pid: 88 }), 88);
 assert.strictEqual(NotifApp.senderPid({}), 0);
+assert.strictEqual(NotifApp.senderPid(null), 0);
+assert.strictEqual(NotifApp.senderPid("bad"), 0);
+assert.deepStrictEqual(NotifApp.persistableHints({ "desktop-entry": "grok", "sender-pid": 77, sender_pid: 77, value: 40, "image-data": [1, 2, 3], "x-secret": "tok" }), { "desktop-entry": "grok", value: 40 });
+assert.deepStrictEqual(NotifApp.persistableHints({ "desktop-entry": "", value: Infinity }), {});
+assert.deepStrictEqual(NotifApp.persistableHints(null), {});
+assert.deepStrictEqual(NotifApp.persistableHints("bad"), {});
 '
 }
 
@@ -330,19 +348,21 @@ assert.strictEqual(activateApp(), false, 'nothing is launched without a desktop 
 }
 
 test_history_keeps_matching_hints() {
-    check_qml_function "persisted notifications keep the hints used to find the sender" "$REPO_ROOT/shell/services/Notifs.qml" toPlainList '
+    local loader
+    loader="$(notif_app_loader)"
+    check_qml_function "persisted notifications keep only safe restart-stable hints" "$REPO_ROOT/shell/services/Notifs.qml" toPlainList "$loader
 globalThis.root = {
     notClosed: () => [{
         shellRaised: false,
         time: 1,
-        id: "n1",
-        summary: "Hi",
-        body: "Body",
-        appIcon: "grok",
-        appName: "Grok",
-        image: "",
-        desktopEntry: "",
-        hints: { "sender-pid": 77, "desktop-entry": "grok" },
+        id: \"n1\",
+        summary: \"Hi\",
+        body: \"Body\",
+        appIcon: \"grok\",
+        appName: \"Grok\",
+        image: \"\",
+        desktopEntry: \"\",
+        hints: { \"sender-pid\": 77, \"desktop-entry\": \"grok\", value: 50, \"image-data\": [1, 2, 3], \"x-custom\": \"drop\" },
         expireTimeout: 5000,
         urgency: 1,
         resident: true,
@@ -352,9 +372,9 @@ globalThis.root = {
 };
 const saved = toPlainList();
 assert.strictEqual(saved.length, 1);
-assert.deepStrictEqual(saved[0].hints, { "sender-pid": 77, "desktop-entry": "grok" });
+assert.deepStrictEqual(saved[0].hints, { \"desktop-entry\": \"grok\", value: 50 });
 assert.strictEqual(saved[0].resident, true);
-'
+"
 }
 
 run_tests

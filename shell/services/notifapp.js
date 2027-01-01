@@ -57,29 +57,57 @@ function matchingWindows(windows, names, entry, classNamesApp, pid) {
     var all = names.slice();
     if (entry)
         all.push(entry.id ?? "", entry.startupClass ?? "", entry.name ?? "");
-    var senderPid = Number(pid) || 0;
     if (!windows || all.length === 0)
         return [];
-    return windows.filter(function (w) {
-        if (!w || !classNamesApp(w.class ?? "", all))
-            return false;
-        // A reused PID can belong to another app. Keep the PID only as a
-        // narrower check once the window class or app id already matches.
-        var windowPid = Number(w.pid) || 0;
-        if (senderPid > 0 && windowPid > 0 && windowPid !== senderPid)
-            return false;
-        return true;
+    var classMatches = windows.filter(function (w) {
+        return w && classNamesApp(w.class ?? "", all);
     });
+    // Prefer the sender's PID when it matches a class hit, but fall back to
+    // classMatches when the sender is a helper, portal, or notify-send PID.
+    var senderPid = Number(pid) || 0;
+    if (senderPid > 0) {
+        var pidMatches = classMatches.filter(function (w) {
+            return (Number(w.pid) || 0) === senderPid;
+        });
+        if (pidMatches.length > 0)
+            return pidMatches;
+    }
+    return classMatches;
 }
 
 // Electron's libnotify backend tags notifications with the sender PID.
 // Chromium usually omits it, so a missing hint is normal.
 function senderPid(hints) {
-    if (!hints)
+    if (!hints || typeof hints !== "object")
         return 0;
-    var raw = hints["sender-pid"] ?? hints.sender_pid;
-    var pid = Number(raw);
-    return pid > 0 ? pid : 0;
+    var candidates = [hints["sender-pid"], hints.sender_pid];
+    for (var i = 0; i < candidates.length; ++i) {
+        var raw = candidates[i];
+        var pid = 0;
+        if (typeof raw === "number")
+            pid = raw;
+        else if (typeof raw === "string" && /^\d+$/.test(raw.trim()))
+            pid = Number(raw.trim());
+        else
+            continue;
+        if (Number.isInteger(pid) && pid > 0)
+            return pid;
+    }
+    return 0;
+}
+
+// Keep only small, restart-safe hints in history and lockscreen IPC. Raw hints
+// can carry megabyte image-data buffers, non-JSON values, or sender-pid values
+// that go stale across restarts and break window matching.
+function persistableHints(hints) {
+    var out = {};
+    if (!hints || typeof hints !== "object")
+        return out;
+    if (typeof hints["desktop-entry"] === "string" && hints["desktop-entry"].length > 0)
+        out["desktop-entry"] = hints["desktop-entry"];
+    if (typeof hints.value === "number" && Number.isFinite(hints.value))
+        out.value = hints.value;
+    return out;
 }
 
 function actionList(actions) {
@@ -118,7 +146,7 @@ function isBlockedSender(appName, desktopEntry) {
 }
 
 function isBlockedEntry(entry) {
-    return !entry || String(entry.id ?? "").includes("caelestia-shell");
+    return !entry || isShellEntry(entry);
 }
 
 function isShellEntry(entry) {
@@ -126,7 +154,7 @@ function isShellEntry(entry) {
 }
 
 function primaryAction(actions) {
-    var list = actionList(actions);
+    var list = actionList(actions).filter(Boolean);
     return list.find(function (a) {
         return a.identifier === "default";
     }) ?? list.find(function (a) {
