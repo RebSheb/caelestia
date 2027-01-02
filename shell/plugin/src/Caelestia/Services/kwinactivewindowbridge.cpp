@@ -1,6 +1,6 @@
 #include "kwinactivewindowbridge.hpp"
 
-#include <QtGui/qscreen_platform.h>
+#include <qscreen_platform.h>
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -397,6 +397,7 @@ const QScreen* KWinActiveWindowBridge::screenNamed(const QString& name) {
     return nullptr;
 }
 
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static): QML invokable
 void KWinActiveWindowBridge::sendToOutput(const QString& address, const QString& outputName) {
     if (address.isEmpty() || outputName.isEmpty())
         return;
