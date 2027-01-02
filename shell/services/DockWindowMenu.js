@@ -22,26 +22,50 @@ function windowByAddress(windows, address) {
     return null;
 }
 
+// An available live window list is authoritative, even when it is empty or
+// no longer contains the window: a window missing from it has closed. The
+// tile snapshot is only used while live state is unavailable.
+function hasLiveWindows(liveWindows) {
+    return liveWindows !== null && liveWindows !== undefined;
+}
+
 function liveWindow(tile, address, liveWindows) {
-    return windowByAddress(liveWindows, address) || windowByAddress(windowsOf(tile), address);
+    if (hasLiveWindows(liveWindows))
+        return windowByAddress(liveWindows, address);
+    return windowByAddress(windowsOf(tile), address);
+}
+
+// The tile's windows as the menu should offer them, with closed windows
+// dropped and the rest replaced by their live state.
+function liveWindowsOf(tile, liveWindows) {
+    const tops = windowsOf(tile);
+    if (!hasLiveWindows(liveWindows))
+        return tops;
+    const out = [];
+    for (let i = 0; i < tops.length; i++) {
+        const live = windowByAddress(liveWindows, tops[i].address);
+        if (live)
+            out.push(live);
+    }
+    return out;
 }
 
 function preferredWindow(tile, address, liveWindows) {
-    const tops = windowsOf(tile);
     if (address)
         return liveWindow(tile, address, liveWindows);
 
+    const tops = liveWindowsOf(tile, liveWindows);
     for (let i = 0; i < tops.length; i++) {
         if (tops[i].focused)
-            return liveWindow(tile, tops[i].address, liveWindows) || tops[i];
+            return tops[i];
     }
     if (tops.length === 1)
-        return liveWindow(tile, tops[0].address, liveWindows) || tops[0];
+        return tops[0];
     return null;
 }
 
-function isGrouped(tile) {
-    return windowsOf(tile).length > 1;
+function isGrouped(tile, liveWindows) {
+    return liveWindowsOf(tile, liveWindows).length > 1;
 }
 
 function windowTitle(win, fallback) {

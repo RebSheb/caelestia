@@ -58,8 +58,11 @@ ColumnLayout {
         });
     }
 
-    readonly property var tileWindows: DockWindowMenu.windowsOf(root.model)
-    readonly property bool groupedWindows: DockWindowMenu.isGrouped(root.model)
+    readonly property var tileWindows: {
+        void DesktopPort.windows.windowList;
+        return DockWindowMenu.liveWindowsOf(root.model, DesktopPort.windows.windowList);
+    }
+    readonly property bool groupedWindows: root.tileWindows.length > 1
     readonly property bool windowOnlyMenu: Boolean(root.popouts.selectedClientAddress)
     readonly property string activeWindowAddress: root.popouts.selectedClientAddress || root.drilledAddress
     readonly property var activeWindow: {
@@ -213,6 +216,10 @@ ColumnLayout {
         if (root.drilledAddress && !DockWindowMenu.windowByAddress(root.tileWindows, root.drilledAddress))
             root.drilledAddress = "";
         root.expandedSection = "";
+    }
+    onTileWindowsChanged: {
+        if (root.drilledAddress && !DockWindowMenu.windowByAddress(root.tileWindows, root.drilledAddress))
+            root.drilledAddress = "";
     }
     onActiveWindowChanged: {
         if (root.windowOnlyMenu && !root.activeWindow)
