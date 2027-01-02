@@ -10,6 +10,7 @@
 
 #include "desktopport.hpp"
 #include "effectsbackend.hpp"
+#include "kwinwindowactions.hpp"
 #include "minimizegeometrysurface.hpp"
 
 namespace caelestia::port {
@@ -951,6 +952,44 @@ private slots:
         const QVariantMap values = port.effects();
         QCOMPARE(values.value(QStringLiteral("blur")).toBool(), false);
         QCOMPARE(values.value(QStringLiteral("animations")).toBool(), false);
+    }
+
+    void screenMoveTargetsTheRequestedWindowOutput() {
+        using caelestia::services::canSendWindowToOutput;
+        using caelestia::services::kSendToOutputMinVersion;
+
+        QCOMPARE(kSendToOutputMinVersion, quint32{ 15 });
+        // The requested window and a resolved wl_output, on a protocol that
+        // has send_to_output.
+        QVERIFY(canSendWindowToOutput(true, true, 15));
+        QVERIFY(canSendWindowToOutput(true, true, 20));
+    }
+
+    void screenMoveIgnoresMissingWindowOrOutput() {
+        using caelestia::services::canSendWindowToOutput;
+
+        // Unknown window address.
+        QVERIFY(!canSendWindowToOutput(false, true, 20));
+        // Unknown screen name, or a screen with no wl_output.
+        QVERIFY(!canSendWindowToOutput(true, false, 20));
+        QVERIFY(!canSendWindowToOutput(false, false, 20));
+        // Protocol older than send_to_output.
+        QVERIFY(!canSendWindowToOutput(true, true, 14));
+        QVERIFY(!canSendWindowToOutput(true, true, 0));
+    }
+
+    void screenMoveHasNoGlobalShortcutFallback() {
+        const QDir testsDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath());
+        QFile bridge(testsDir.filePath(QStringLiteral("../src/Caelestia/Services/kwinactivewindowbridge.cpp")));
+        QVERIFY2(bridge.open(QIODevice::ReadOnly), qPrintable(bridge.fileName()));
+        const QByteArray source = bridge.readAll();
+
+        QVERIFY(source.contains("send_to_output"));
+        QVERIFY(source.contains("QWaylandScreen"));
+        QVERIFY(!source.contains("invokeShortcut"));
+        QVERIFY(!source.contains("kglobalaccel"));
+        QVERIFY(!source.contains("Window One Screen"));
+        QVERIFY(!source.contains("hopWindowTowardOutput"));
     }
 
     void kwinAdapterReadsWritesAndRestores() {

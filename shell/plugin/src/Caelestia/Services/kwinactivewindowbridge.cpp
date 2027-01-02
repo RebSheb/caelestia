@@ -1,5 +1,7 @@
 #include "kwinactivewindowbridge.hpp"
 
+#include <QtGui/qscreen_platform.h>
+
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QGuiApplication>
@@ -9,6 +11,7 @@
 #include <QtDBus/QDBusMessage>
 #include <algorithm>
 
+#include "kwinwindowactions.hpp"
 #include "kwinworkspacestate.hpp"
 #include "plasmawindows.hpp"
 
@@ -35,14 +38,6 @@ KWinActiveWindowBridge::KWinActiveWindowBridge(QObject* parent)
     m_fullscreenTimer.setSingleShot(true);
     m_fullscreenTimer.setInterval(0);
     connect(&m_fullscreenTimer, &QTimer::timeout, this, &KWinActiveWindowBridge::updateFullscreenOutputs);
-
-    m_outputMoveTimer.setSingleShot(true);
-    m_outputMoveTimer.setInterval(220);
-    connect(&m_outputMoveTimer, &QTimer::timeout, this, &KWinActiveWindowBridge::finishOutputHop);
-
-    m_outputFocusTimer.setSingleShot(true);
-    m_outputFocusTimer.setInterval(120);
-    connect(&m_outputFocusTimer, &QTimer::timeout, this, &KWinActiveWindowBridge::invokePendingOutputShortcut);
 
     m_interactiveTimer.setSingleShot(true);
     m_interactiveTimer.setInterval(0);
@@ -227,8 +222,6 @@ void KWinActiveWindowBridge::onWindowLost(const QString& uuid) {
     if (!m_highlightedAddress.isEmpty() && m_highlightedAddress == uuid) {
         clearHighlight();
     }
-    if (m_pendingOutputAddress == uuid)
-        clearOutputMove();
     if (m_interactiveAddress == uuid)
         clearInteractiveOperation();
     if (m_lastActiveWindow.value(QStringLiteral("address")).toString() == uuid) {
@@ -413,149 +406,21 @@ const QScreen* KWinActiveWindowBridge::screenNamed(const QString& name) {
     return nullptr;
 }
 
-void KWinActiveWindowBridge::invokeKwinShortcut(const QString& action) {
-    QDBusMessage msg =
-        QDBusMessage::createMethodCall(QStringLiteral("org.kde.kglobalaccel"), QStringLiteral("/component/kwin"),
-            QStringLiteral("org.kde.kglobalaccel.Component"), QStringLiteral("invokeShortcut"));
-    msg << action;
-    QDBusConnection::sessionBus().call(msg, QDBus::NoBlock);
-}
-
-QString KWinActiveWindowBridge::liveOutputName(const PlasmaWindowHandle* window) const {
-    if (!window)
-        return {};
-    return getOutputNameForGeometry(
-        window->x(), window->y(), static_cast<int>(window->width()), static_cast<int>(window->height()));
-}
-
-void KWinActiveWindowBridge::clearOutputMove() {
-    m_outputMoveTimer.stop();
-    m_outputFocusTimer.stop();
-    QObject::disconnect(m_outputMoveGeometryConnection);
-    QObject::disconnect(m_outputMoveStateConnection);
-    m_pendingOutputAddress.clear();
-    m_pendingOutputName.clear();
-    m_pendingOutputFrom.clear();
-    m_outputHopInFlight = false;
-}
-
-void KWinActiveWindowBridge::watchOutputMoveHandle(PlasmaWindowHandle* handle) {
-    QObject::disconnect(m_outputMoveGeometryConnection);
-    QObject::disconnect(m_outputMoveStateConnection);
-    if (!handle)
-        return;
-
-    m_outputMoveGeometryConnection = connect(handle, &PlasmaWindowHandle::geometryChanged, this, [this] {
-        if (!m_outputHopInFlight || m_pendingOutputAddress.isEmpty())
-            return;
-        const auto* watched = PlasmaWindows::instance()->existingHandle(m_pendingOutputAddress);
-        if (!watched)
-            return;
-        if (liveOutputName(watched) != m_pendingOutputFrom)
-            finishOutputHop();
-    });
-    m_outputMoveStateConnection = connect(handle, &PlasmaWindowHandle::stateChanged, this, [this] {
-        if (m_outputHopInFlight || m_pendingOutputAddress.isEmpty())
-            return;
-        const auto* watched = PlasmaWindows::instance()->existingHandle(m_pendingOutputAddress);
-        if (watched && watched->isActive())
-            invokePendingOutputShortcut();
-    });
-}
-
 void KWinActiveWindowBridge::sendToOutput(const QString& address, const QString& outputName) {
-    if (address.isEmpty() || outputName.isEmpty() || !screenNamed(outputName))
+    if (address.isEmpty() || outputName.isEmpty())
         return;
 
-    // A hop that has already asked KWin to move the window has to land
-    // before the next request reads the current screen. Queue the latest
-    // target and continue from the live geometry once that hop finishes.
-    if (m_outputHopInFlight && m_pendingOutputAddress == address) {
-        m_pendingOutputName = outputName;
-        return;
-    }
+    auto* handle = PlasmaWindows::instance()->handleFor(address);
+    const auto* target = screenNamed(outputName);
+    // QScreen::name() is the compositor's output name, and the native
+    // interface hands back the wl_output that backs that screen.
+    const auto* waylandScreen = target ? target->nativeInterface<QNativeInterface::QWaylandScreen>() : nullptr;
+    wl_output* output = waylandScreen ? waylandScreen->output() : nullptr;
 
-    clearOutputMove();
-    m_pendingOutputAddress = address;
-    m_pendingOutputName = outputName;
-    m_pendingOutputHops = 0;
-    hopWindowTowardOutput();
-}
-
-void KWinActiveWindowBridge::hopWindowTowardOutput() {
-    if (m_pendingOutputAddress.isEmpty() || m_pendingOutputName.isEmpty())
+    if (!canSendWindowToOutput(handle != nullptr, output != nullptr, handle ? handle->version() : 0))
         return;
 
-    const QScreen* target = screenNamed(m_pendingOutputName);
-    auto* handle = PlasmaWindows::instance()->handleFor(m_pendingOutputAddress);
-    if (!target || !handle) {
-        clearOutputMove();
-        return;
-    }
-
-    watchOutputMoveHandle(handle);
-
-    const QString currentName = liveOutputName(handle);
-    const QScreen* current = screenNamed(currentName);
-    const qsizetype maxHops = qMax(qsizetype{ 2 }, QGuiApplication::screens().size() + 1);
-    if (!current || current == target || m_pendingOutputHops >= maxHops) {
-        clearOutputMove();
-        return;
-    }
-
-    m_pendingOutputFrom = currentName;
-    ++m_pendingOutputHops;
-    focusWindow(m_pendingOutputAddress);
-    if (handle->isActive()) {
-        invokePendingOutputShortcut();
-        return;
-    }
-    m_outputFocusTimer.start();
-}
-
-void KWinActiveWindowBridge::invokePendingOutputShortcut() {
-    if (m_outputHopInFlight || m_pendingOutputAddress.isEmpty() || m_pendingOutputName.isEmpty())
-        return;
-
-    m_outputFocusTimer.stop();
-
-    const auto* handle = PlasmaWindows::instance()->handleFor(m_pendingOutputAddress);
-    const QScreen* target = screenNamed(m_pendingOutputName);
-    if (!handle || !target) {
-        clearOutputMove();
-        return;
-    }
-
-    const QString currentName = liveOutputName(handle);
-    const QScreen* current = screenNamed(currentName);
-    if (!current || current == target) {
-        finishOutputHop();
-        return;
-    }
-
-    const QPoint from = current->geometry().center();
-    const QPoint to = target->geometry().center();
-    QString action;
-    if (qAbs(to.x() - from.x()) >= qAbs(to.y() - from.y())) {
-        action = to.x() > from.x() ? QStringLiteral("Window One Screen to the Right")
-                                   : QStringLiteral("Window One Screen to the Left");
-    } else {
-        action = to.y() > from.y() ? QStringLiteral("Window One Screen Down") : QStringLiteral("Window One Screen Up");
-    }
-
-    m_pendingOutputFrom = currentName;
-    m_outputHopInFlight = true;
-    invokeKwinShortcut(action);
-    m_outputMoveTimer.start();
-}
-
-void KWinActiveWindowBridge::finishOutputHop() {
-    if (m_pendingOutputAddress.isEmpty())
-        return;
-
-    m_outputMoveTimer.stop();
-    m_outputHopInFlight = false;
-    hopWindowTowardOutput();
+    handle->send_to_output(output);
 }
 
 QString KWinActiveWindowBridge::getOutputNameForGeometry(int x, int y, int w, int h) const {
