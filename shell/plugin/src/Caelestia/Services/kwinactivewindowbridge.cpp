@@ -9,7 +9,6 @@
 #include <QTimer>
 #include <QtDBus/QDBusConnection>
 #include <QtDBus/QDBusMessage>
-#include <algorithm>
 
 #include "kwinwindowactions.hpp"
 #include "kwinworkspacestate.hpp"
@@ -367,23 +366,15 @@ bool KWinActiveWindowBridge::windowOnAllDesktops(const PlasmaWindowHandle* windo
     // The same empty list appears before the compositor has published any
     // virtual desktops, and before this window has received its initial
     // state. Those cases are unknown, not "all desktops".
-    if (!window || !window->hasInitialState() || !m_workspaceState)
+    //
+    // A window explicitly assigned to every current desktop is not pinned
+    // either: it stays off a desktop that is created later.
+    if (!window)
         return false;
 
-    const QVariantList workspaces = m_workspaceState->workspaces();
-    if (workspaces.isEmpty())
-        return false;
-
-    const QStringList assigned = desktopUuids(window);
-    if (assigned.isEmpty())
-        return true;
-    if (workspaces.size() < 2)
-        return false;
-
-    return std::ranges::all_of(workspaces, [&assigned](const QVariant& workspace) {
-        const QString id = workspace.toMap().value(QStringLiteral("id")).toString();
-        return !id.isEmpty() && assigned.contains(id);
-    });
+    const bool workspacesPublished = m_workspaceState && !m_workspaceState->workspaces().isEmpty();
+    return windowIsOnAllDesktops(
+        window->hasInitialState(), m_workspaceState != nullptr, workspacesPublished, window->desktops().isEmpty());
 }
 
 void KWinActiveWindowBridge::rebuildIndex() {

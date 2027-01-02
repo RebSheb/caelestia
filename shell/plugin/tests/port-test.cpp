@@ -978,6 +978,33 @@ private slots:
         QVERIFY(!canSendWindowToOutput(true, true, 0));
     }
 
+    void allDesktopsFollowsAnEmptyDesktopList() {
+        using caelestia::services::windowIsOnAllDesktops;
+
+        // Initial state received, workspaces published, no desktop assigned:
+        // Plasma's representation of a window pinned to all desktops.
+        QVERIFY(windowIsOnAllDesktops(true, true, true, true));
+    }
+
+    void allDesktopsIsNotInferredFromEveryCurrentDesktop() {
+        using caelestia::services::windowIsOnAllDesktops;
+
+        // Assigned to desktops 1 and 2 while those are the only desktops.
+        // The assignment is explicit, so the window is not on all desktops.
+        QVERIFY(!windowIsOnAllDesktops(true, true, true, false));
+    }
+
+    void allDesktopsKeepsTheUnknownStateGuards() {
+        using caelestia::services::windowIsOnAllDesktops;
+
+        // Before the window's initial state, an empty list is unknown.
+        QVERIFY(!windowIsOnAllDesktops(false, true, true, true));
+        // Before the workspace state exists.
+        QVERIFY(!windowIsOnAllDesktops(true, false, false, true));
+        // Before the compositor has published any virtual desktops.
+        QVERIFY(!windowIsOnAllDesktops(true, true, false, true));
+    }
+
     void screenMoveHasNoGlobalShortcutFallback() {
         const QDir testsDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath());
         QFile bridge(testsDir.filePath(QStringLiteral("../src/Caelestia/Services/kwinactivewindowbridge.cpp")));
